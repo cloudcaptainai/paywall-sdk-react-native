@@ -54,6 +54,7 @@ jobs:
       - name: Create Pull Request
         uses: peter-evans/create-pull-request@v7
         with:
+          token: ${{ secrets.BUMP_PR_TOKEN || github.token }}
           commit-message: "Update helium-swift SDK dependency to ${{ github.event.client_payload.version || github.event.inputs.version }}"
           branch: update-ios-sdk-${{ github.event.client_payload.version || github.event.inputs.version }}
           title: "Update helium-swift SDK to ${{ github.event.client_payload.version || github.event.inputs.version }}"

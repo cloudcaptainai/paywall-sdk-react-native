@@ -13,6 +13,20 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Verify vendored Helium matches its tag
+        shell: bash
+        run: |
+          version=$(grep -o 'version = "[^"]*"' ios/Helium/HeliumCore/BuildConstants.swift | cut -d'"' -f2)
+          upstream=$(mktemp -d)
+          git clone --quiet --depth 1 --branch "$version" https://github.com/cloudcaptainai/helium-swift "$upstream"
+          vendored_tree=$(git rev-parse HEAD:ios/Helium)
+          upstream_tree=$(git -C "$upstream" rev-parse "refs/tags/$version:Sources/Helium")
+          if [[ "$vendored_tree" != "$upstream_tree" ]]; then
+            echo "::error::ios/Helium tree $vendored_tree does not match helium-swift $version tree $upstream_tree"
+            exit 1
+          fi
+          echo "ios/Helium matches helium-swift $version ($vendored_tree)"
+
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:

@@ -46,6 +46,9 @@ jobs:
         env:
           SKIP_BUNDLING: '1'
         run: |
+          swift_dir="$(dirname "$(xcrun --find swiftc)")/../lib/swift/iphonesimulator"
+          test -f "$swift_dir/libswiftCompatibility56.a"
           xcodebuild -workspace HeliumBareExample.xcworkspace -scheme HeliumBareExample \
             -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            CODE_SIGNING_ALLOWED=NO IPHONEOS_DEPLOYMENT_TARGET=15.0 build
+            CODE_SIGNING_ALLOWED=NO IPHONEOS_DEPLOYMENT_TARGET=15.0 ARCHS=arm64 \
+            LIBRARY_SEARCH_PATHS="\$(inherited) \"$swift_dir\"" build

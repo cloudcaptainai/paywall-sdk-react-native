@@ -1,0 +1,51 @@
+name: iOS Simulator Compile
+
+on:
+  pull_request:
+    paths:
+      - 'ios/**'
+      - '*.podspec'
+      - '.github/workflows/ios-compile.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  ios-compile:
+    runs-on: warp-macos-26-arm64-6x
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: examples/bare-rn/package-lock.json
+
+      - name: Install SDK dependencies
+        run: corepack yarn install --immutable
+
+      - name: Install example dependencies
+        working-directory: examples/bare-rn
+        run: npm ci
+
+      - name: Install CocoaPods if missing
+        run: command -v pod >/dev/null || sudo gem install cocoapods
+
+      - name: Install example pods
+        working-directory: examples/bare-rn/ios
+        run: |
+          pod install
+          grep -q '^  - PaywallSdkReactNative (' Podfile.lock
+        env:
+          LANG: en_US.UTF-8
+
+      - name: Compile example for iOS Simulator
+        working-directory: examples/bare-rn/ios
+        env:
+          SKIP_BUNDLING: '1'
+        run: |
+          xcodebuild -workspace HeliumBareExample.xcworkspace -scheme HeliumBareExample \
+            -configuration Debug -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            CODE_SIGNING_ALLOWED=NO IPHONEOS_DEPLOYMENT_TARGET=15.0 build

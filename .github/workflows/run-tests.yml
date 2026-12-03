@@ -19,8 +19,12 @@ jobs:
           version=$(grep -o 'version = "[^"]*"' ios/Helium/HeliumCore/BuildConstants.swift | cut -d'"' -f2)
           upstream=$(mktemp -d)
           git clone --quiet --depth 1 --branch "$version" https://github.com/cloudcaptainai/helium-swift "$upstream"
+          if git -C "$upstream" symbolic-ref --quiet HEAD >/dev/null; then
+            echo "::error::helium-swift $version resolved to a branch instead of a tag"
+            exit 1
+          fi
           vendored_tree=$(git rev-parse HEAD:ios/Helium)
-          upstream_tree=$(git -C "$upstream" rev-parse "refs/tags/$version:Sources/Helium")
+          upstream_tree=$(git -C "$upstream" rev-parse HEAD:Sources/Helium)
           if [[ "$vendored_tree" != "$upstream_tree" ]]; then
             echo "::error::ios/Helium tree $vendored_tree does not match helium-swift $version tree $upstream_tree"
             exit 1

@@ -76,7 +76,7 @@ jobs:
     permissions:
       contents: write # so can create release and create tag
     needs: [check-version, get-current-version, test]
-    if: always() && (needs.check-version.outputs.version-changed == 'true' || github.event_name == 'workflow_dispatch')
+    if: always() && needs.test.result == 'success' && (needs.check-version.outputs.version-changed == 'true' || github.event_name == 'workflow_dispatch')
     steps:
       - name: Checkout code
         uses: actions/checkout@v4
@@ -108,7 +108,7 @@ jobs:
       id-token: write
       contents: read
     needs: [check-version, get-current-version, test, release]
-    if: always() && (needs.check-version.outputs.version-changed == 'true' || github.event_name == 'workflow_dispatch')
+    if: always() && needs.test.result == 'success' && needs.release.result == 'success' && (needs.check-version.outputs.version-changed == 'true' || github.event_name == 'workflow_dispatch')
     steps:
       - name: Checkout code
         uses: actions/checkout@v4

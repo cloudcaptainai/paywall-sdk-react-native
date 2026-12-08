@@ -20,10 +20,18 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Update podspec
+      - name: Checkout helium-swift
+        uses: actions/checkout@v4
+        with:
+          repository: cloudcaptainai/helium-swift
+          ref: ${{ github.event.client_payload.version || github.event.inputs.version }}
+          path: helium-swift
+
+      - name: Vendor Helium sources
         run: |
-          # Update the iOS SDK dependency version in the podspec
-          sed -i "s/s\.dependency 'Helium', '[^']*'/s.dependency 'Helium', '${{ github.event.client_payload.version || github.event.inputs.version }}'/g" PaywallSdkReactNative.podspec
+          rm -rf ios/Helium
+          cp -R helium-swift/Sources/Helium ios/Helium
+          rm -rf helium-swift
 
       - name: Bump package.json version
         run: |
@@ -46,6 +54,7 @@ jobs:
       - name: Create Pull Request
         uses: peter-evans/create-pull-request@v7
         with:
+          token: ${{ secrets.BUMP_PR_TOKEN || github.token }}
           commit-message: "Update helium-swift SDK dependency to ${{ github.event.client_payload.version || github.event.inputs.version }}"
           branch: update-ios-sdk-${{ github.event.client_payload.version || github.event.inputs.version }}
           title: "Update helium-swift SDK to ${{ github.event.client_payload.version || github.event.inputs.version }}"
@@ -53,7 +62,7 @@ jobs:
             Automated update of helium-swift SDK dependency to version ${{ github.event.client_payload.version || github.event.inputs.version }}.
 
             Changes:
-            - Updated podspec dependency version
+            - Vendored helium-swift `Sources/Helium` into `ios/Helium`
             - Bumped package.json version (patch increment)
 
             This PR was automatically created by the iOS SDK release workflow.

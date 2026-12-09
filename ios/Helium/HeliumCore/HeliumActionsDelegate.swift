@@ -67,10 +67,6 @@ class ActionsDelegateWrapper: ObservableObject {
         delegate.selectProduct(productId: productId)
     }
 
-    func setResolvedPaywallTraits(_ traits: HeliumUserTraits?) {
-        delegate.setResolvedPaywallTraits(traits)
-    }
-
     func logRenderTime(timeTakenMS: UInt64, isFallback: Bool) {
         delegate.logRenderTime(timeTakenMS: timeTakenMS, isFallback: isFallback);
     }
@@ -109,9 +105,6 @@ class HeliumActionsDelegate: ObservableObject {
     private var isLoading: Bool = false
     private var lastShownSecondTryTrigger: String? = nil
 
-    // The fully assembled traits the webview injected, frozen at display time.
-    private var resolvedPaywallTraits: HeliumUserTraits?
-    
     var dismissAction: (() -> Void)?
     
     var trigger: String {
@@ -226,10 +219,7 @@ class HeliumActionsDelegate: ObservableObject {
         selectedProductId = productId
     }
 
-    func setResolvedPaywallTraits(_ traits: HeliumUserTraits?) {
-        resolvedPaywallTraits = traits
-    }
-
+    @MainActor
     func makePurchase() async -> HeliumPaywallTransactionStatus {
         HeliumLogger.log(.info, category: .core, "makePurchase called", metadata: ["productId": selectedProductId, "trigger": trigger])
         // Use new typed event
@@ -247,7 +237,7 @@ class HeliumActionsDelegate: ObservableObject {
         isLoading = true
         defer { isLoading = false }
         let paywallTraits: HeliumUserTraits
-        if let resolvedPaywallTraits {
+        if let resolvedPaywallTraits = ActivePaywallSessions.traits(sessionId: paywallSession.sessionId) {
             paywallTraits = resolvedPaywallTraits
         } else {
             HeliumObservabilityManager.shared.track(
@@ -286,17 +276,9 @@ class HeliumActionsDelegate: ObservableObject {
         if hiddenBehindSecondTry {
             return
         }
-        
-        // Track experiment allocation for embedded/triggered views
-        // Determine if this is a fallback by checking if it's in the fetched config
-        let isFallback = fallbackReason != nil
-        
-        ExperimentAllocationTracker.shared.trackAllocationIfNeeded(
-            trigger: trigger,
-            isFallback: isFallback,
-            paywallSession: paywallSession
-        )
-        
+
+        ExperimentAllocationTracker.shared.recordOpen(paywallSession: paywallSession, isFallback: fallbackReason != nil)
+
         let event = PaywallOpenEvent(
             triggerName: trigger,
             paywallName: paywallInfo.paywallTemplateName,

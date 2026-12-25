@@ -349,7 +349,8 @@ enum WebCheckoutError: LocalizedError {
     case webPaywallBundleUrlMissing
     case californiaBuyerBlocked(postalCode: String)
     case nonUSBuyerBlocked(countryCode: String?)
-    case paddlePrefetchNotReady(priceIds: [String])
+    case paddlePrefetchNotReady(priceIds: [String], failureReason: String? = nil)
+    case externalPurchaseNotEligible(storeCountryCode: String?, reason: ExternalPurchaseIneligibilityReason)
 
     var errorDescription: String? {
         switch self {
@@ -371,9 +372,16 @@ enum WebCheckoutError: LocalizedError {
             return "Checkout not available for California buyers (detected ZIP \(postalCode))."
         case .nonUSBuyerBlocked(let countryCode):
             let country = countryCode.map { " (detected IP country \($0))" } ?? ""
-            return "Paddle checkout is only available to US buyers\(country)."
-        case .paddlePrefetchNotReady(let priceIds):
-            return "Paddle prefetch did not complete successfully for offered priceIds: \(priceIds.joined(separator: ", "))."
+            return "Paddle checkout is not available in this country\(country)."
+        case .paddlePrefetchNotReady(let priceIds, let failureReason):
+            let base = "Paddle prefetch did not complete successfully for priceIds: \(priceIds.joined(separator: ", "))."
+            if let failureReason, !failureReason.isEmpty {
+                return "\(base) \(failureReason)"
+            }
+            return base
+        case .externalPurchaseNotEligible(let storeCountryCode, let reason):
+            let country = storeCountryCode.map { " (storefront \($0))" } ?? ""
+            return "External purchase link-out is not eligible\(country): \(reason.rawValue)."
         }
     }
 
@@ -390,6 +398,7 @@ enum WebCheckoutError: LocalizedError {
         case .californiaBuyerBlocked: return "californiaBuyerBlocked"
         case .nonUSBuyerBlocked: return "nonUSBuyerBlocked"
         case .paddlePrefetchNotReady: return "paddlePrefetchNotReady"
+        case .externalPurchaseNotEligible: return "externalPurchaseNotEligible"
         }
     }
 }

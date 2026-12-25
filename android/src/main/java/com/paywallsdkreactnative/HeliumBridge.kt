@@ -551,8 +551,8 @@ class HeliumBridge(private val reactContext: ReactApplicationContext) :
         try {
             val info = Helium.getDiagnosticInfo()
             // Field names are kept in release builds by consumer-rules.pro.
-            val type = object : TypeToken<Map<String, Any?>>() {}.type
-            val fields: Map<String, Any?> = gson.fromJson(gson.toJsonTree(info), type)
+            @Suppress("UNCHECKED_CAST")
+            val fields = gson.fromJson(gson.toJsonTree(info), Map::class.java) as Map<String, Any?>
             promise.resolve(mapToWritableMap(fields + ("report" to info.report)))
         } catch (e: Exception) {
             Log.e(TAG, "Failed to get diagnostic info: ${e.message}", e)

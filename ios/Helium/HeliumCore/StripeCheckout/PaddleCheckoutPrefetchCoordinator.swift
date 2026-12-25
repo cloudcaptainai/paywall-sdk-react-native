@@ -22,7 +22,7 @@ struct PaddleNonUSBuyerBlocked: LocalizedError {
 
     var errorDescription: String? {
         let country = countryCode.map { " (detected country \($0))" } ?? " (country unavailable)"
-        return "Paddle prefetch blocked for non-US buyer\(country)"
+        return "Paddle prefetch blocked for unsupported buyer country\(country)"
     }
 }
 
@@ -139,7 +139,7 @@ final class PaddleCheckoutPrefetchCoordinator {
             let bff = bffClient
             let discountId = discountIdByPriceId[priceId]
             let generation = UUID()
-            if surface == .secondTry { generations[key] = generation }
+            generations[key] = generation
 
             let task = Task.detached(priority: .userInitiated) { [weak self] in
                 let outcome = await Self.runPrefetchChain(
@@ -157,11 +157,9 @@ final class PaddleCheckoutPrefetchCoordinator {
                     scope: scope,
                     isSecondTry: surface == .secondTry
                 )
-                if surface == .secondTry {
-                    await MainActor.run {
-                        guard let self, self.generations[key] == generation else { return }
-                        self.completed[key] = outcome
-                    }
+                await MainActor.run {
+                    guard let self, self.generations[key] == generation else { return }
+                    self.completed[key] = outcome
                 }
                 return outcome
             }
@@ -240,12 +238,10 @@ final class PaddleCheckoutPrefetchCoordinator {
 
     func cancelForSession(sessionId: String) {
         for key in Array(cache.keys) where key.sessionId == sessionId {
-            if let task = cache.removeValue(forKey: key) {
-                task.cancel()
-            }
+            cache.removeValue(forKey: key)?.cancel()
+            completed.removeValue(forKey: key)
+            generations.removeValue(forKey: key)
         }
-        completed = completed.filter { $0.key.sessionId != sessionId }
-        generations = generations.filter { $0.key.sessionId != sessionId }
     }
 
     func completedOutcomes(sessionId: String, priceIds: [String]) -> [String: PaddlePrefetchOutcome] {
@@ -290,6 +286,16 @@ final class PaddleCheckoutPrefetchCoordinator {
         return encodeFilteredOutcomes(outcomesByPriceId: outcomesByPriceId) { outcome in
             guard case let .ready(bandit, paddle) = outcome else { return nil }
             return encodeReadyBootstrap(bandit: bandit, paddle: paddle)
+        }
+    }
+
+    nonisolated static func transactionIdsByPrice(from bootstraps: [String: Any]?) -> [String: String] {
+        (bootstraps ?? [:]).compactMapValues { bootstrap in
+            guard let bootstrap = bootstrap as? [String: Any],
+                  let bandit = bootstrap["banditResponse"] as? [String: Any],
+                  let id = (bandit["transactionId"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !id.isEmpty else { return nil }
+            return id
         }
     }
 
@@ -340,11 +346,15 @@ final class PaddleCheckoutPrefetchCoordinator {
 
         let trimmedPaddleResponse = trimPaddleCheckoutResponse(rawBody: paddle.rawBody)
 
-        return [
+        var bootstrap: [String: Any] = [
             "banditResponse": banditDict,
             "paddleCheckoutResponse": trimmedPaddleResponse,
             "sandbox": paddle.sandbox,
         ]
+        if let paddleCheckoutContext = paddle.paddleCheckoutContext, !paddleCheckoutContext.isEmpty {
+            bootstrap["paddleCheckoutContext"] = paddleCheckoutContext
+        }
+        return bootstrap
     }
 
     /// Allow-list trim of the Paddle BFF response. On parse failure
@@ -387,8 +397,11 @@ final class PaddleCheckoutPrefetchCoordinator {
         }
 
         for key in ["recurring_totals", "totals"] {
-            if let dict = raw[key] as? [String: Any], let total = dict["total"] {
-                trimmed[key] = ["total": total]
+            if let dict = raw[key] as? [String: Any] {
+                var trimmedTotals: [String: Any] = [:]
+                if let total = dict["total"] { trimmedTotals["total"] = total }
+                if let subtotal = dict["subtotal"] { trimmedTotals["subtotal"] = subtotal }
+                if !trimmedTotals.isEmpty { trimmed[key] = trimmedTotals }
             }
         }
 
@@ -411,6 +424,7 @@ final class PaddleCheckoutPrefetchCoordinator {
         var out: [String: Any] = [:]
         if let billing = item["billing_cycle"] { out["billing_cycle"] = billing }
         if let trial = item["trial_period"] { out["trial_period"] = trial }
+        if let taxRate = item["tax_rate"] { out["tax_rate"] = taxRate }
         if let price = item["price"] as? [String: Any], let unit = price["unit_price"] {
             out["price"] = ["unit_price": unit]
         }
@@ -575,6 +589,9 @@ final class PaddleCheckoutPrefetchCoordinator {
         let bffStart = Date()
         // Read once so the block branch and the emitted flag state can't disagree.
         let caModalEnabled = HeliumFetchedConfigManager.shared.isFeatureEnabled(.caConsentModalEnabled)
+        let supportedCountries = Self.normalizedSupportedCountries(
+            HeliumFetchedConfigManager.shared.fetchedConfig?.paddleSupportedCountries
+        )
         do {
             let paddleResult = try await bffClient.createTransactionCheckout(
                 transactionId: banditResponse.transactionId,
@@ -582,7 +599,7 @@ final class PaddleCheckoutPrefetchCoordinator {
                 iosBundleId: iosBundleId
             )
             let isSandboxCheckout = paddleResult.sandbox
-            if !isSimulatedPreviewRun, !isSandboxCheckout, !Self.isUSBuyer(in: paddleResult.rawBody) {
+            if !isSimulatedPreviewRun, !isSandboxCheckout, !Self.isEligibleBuyer(in: paddleResult.rawBody, supportedCountries: supportedCountries) {
                 trackBffCompletion(priceId: priceId, transactionId: banditResponse.transactionId, scope: scope, startedAt: bffStart, chainStartedAt: chainStart, result: .nonUSBlocked(rawBody: paddleResult.rawBody), caConsentModalEnabled: caModalEnabled, isSecondTry: isSecondTry)
                 return .failed(error: PaddleNonUSBuyerBlocked(countryCode: Self.ipGeoCountryCode(in: paddleResult.rawBody)))
             }
@@ -602,8 +619,34 @@ final class PaddleCheckoutPrefetchCoordinator {
         }
     }
 
+    /// Normalizes server-configured ISO 3166-1 alpha-2 country codes eligible for live
+    /// Paddle checkout prefetch. Defaults to `["US"]` when absent, empty, or all-invalid.
+    nonisolated static func normalizedSupportedCountries(_ raw: [String]?) -> Set<String> {
+        guard let raw, !raw.isEmpty else { return ["US"] }
+        let normalized = Set(
+            raw.compactMap { entry -> String? in
+                let trimmed = entry.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
+                guard trimmed.count == 2,
+                      trimmed.unicodeScalars.allSatisfy({ $0.value >= 65 && $0.value <= 90 }) else {
+                    return nil
+                }
+                return trimmed
+            }
+        )
+        return normalized.isEmpty ? ["US"] : normalized
+    }
+
     nonisolated static func isUSBuyer(in rawBody: Data) -> Bool {
         return ipGeoCountryCode(in: rawBody) == "US"
+    }
+
+    nonisolated static func isEligibleBuyerCountry(_ countryCode: String?, supportedCountries: Set<String>) -> Bool {
+        guard let countryCode else { return false }
+        return supportedCountries.contains(countryCode)
+    }
+
+    nonisolated static func isEligibleBuyer(in rawBody: Data, supportedCountries: Set<String>) -> Bool {
+        return isEligibleBuyerCountry(ipGeoCountryCode(in: rawBody), supportedCountries: supportedCountries)
     }
 
     nonisolated static func ipGeoCountryCode(in rawBody: Data) -> String? {

@@ -1,6 +1,7 @@
 import { NativeModules, NativeEventEmitter, Platform } from 'react-native';
 import type {
   HeliumConfig,
+  HeliumDiagnosticInfo,
   HeliumDownloadStatus,
   HeliumLightDarkMode,
   HeliumLogEvent,
@@ -685,6 +686,25 @@ export const getCustomUserId = async (): Promise<string | null> => {
     return await HeliumBridge.getCustomUserId();
   } catch (e) {
     console.error('[Helium] Failed to get custom user ID', e);
+    return null;
+  }
+};
+
+/**
+ * Returns the currently available identifiers and configuration state, plus a plain text
+ * `report` to attach to a support request. Can be called before `initialize()`, with less
+ * information available.
+ *
+ * The result contains account and payment provider identifiers, so only share it in private
+ * support channels.
+ *
+ * @returns The diagnostic snapshot, or `null` if it could not be read.
+ */
+export const getDiagnosticInfo = async (): Promise<HeliumDiagnosticInfo | null> => {
+  try {
+    return (await HeliumBridge.getDiagnosticInfo()) ?? null;
+  } catch (e) {
+    console.error('[Helium] getDiagnosticInfo error', e);
     return null;
   }
 };

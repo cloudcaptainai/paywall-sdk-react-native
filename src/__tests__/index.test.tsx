@@ -20,6 +20,7 @@ jest.mock('react-native', () => {
     setRevenueCatAppUserId: jest.fn(),
     setCustomUserId: jest.fn(),
     getCustomUserId: jest.fn().mockResolvedValue('user-1'),
+    getDiagnosticInfo: jest.fn(),
     setThirdPartyAnalyticsAnonymousId: jest.fn(),
     hasEntitlementForPaywall: jest.fn(),
     hasAnyActiveSubscription: jest.fn(),
@@ -102,6 +103,7 @@ describe('public API surface', () => {
     'setCustomUserId',
     'clearCustomUserId',
     'getCustomUserId',
+    'getDiagnosticInfo',
     'setThirdPartyAnalyticsAnonymousId',
     'hasEntitlementForPaywall',
     'hasAnyActiveSubscription',
@@ -151,6 +153,39 @@ describe('custom user id', () => {
 
   it('getCustomUserId resolves the bridge value', async () => {
     await expect(Helium.getCustomUserId()).resolves.toBe('user-1');
+  });
+});
+
+describe('getDiagnosticInfo', () => {
+  afterEach(() => jest.restoreAllMocks());
+
+  it('passes through every native field', async () => {
+    const snapshot = { heliumSessionId: 'session', someNewField: 'value', report: 'report' };
+    bridge.getDiagnosticInfo.mockResolvedValueOnce(snapshot);
+
+    await expect(Helium.getDiagnosticInfo()).resolves.toStrictEqual(snapshot);
+  });
+
+  it('returns null when native has no snapshot', async () => {
+    bridge.getDiagnosticInfo.mockResolvedValueOnce(null);
+
+    await expect(Helium.getDiagnosticInfo()).resolves.toBeNull();
+  });
+
+  it('returns null instead of throwing when the native call rejects', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    bridge.getDiagnosticInfo.mockRejectedValueOnce(new Error('boom'));
+
+    await expect(Helium.getDiagnosticInfo()).resolves.toBeNull();
+  });
+
+  it('returns null instead of throwing when the native call throws synchronously', async () => {
+    jest.spyOn(console, 'error').mockImplementation(() => {});
+    bridge.getDiagnosticInfo.mockImplementationOnce(() => {
+      throw new Error('boom');
+    });
+
+    await expect(Helium.getDiagnosticInfo()).resolves.toBeNull();
   });
 });
 

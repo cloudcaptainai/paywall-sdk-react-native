@@ -547,6 +547,20 @@ class HeliumBridge(private val reactContext: ReactApplicationContext) :
     }
 
     @ReactMethod
+    fun getDiagnosticInfo(promise: Promise) {
+        try {
+            val info = Helium.getDiagnosticInfo()
+            // Field names are kept in release builds by consumer-rules.pro.
+            @Suppress("UNCHECKED_CAST")
+            val fields = gson.fromJson(gson.toJsonTree(info), Map::class.java) as Map<String, Any?>
+            promise.resolve(mapToWritableMap(fields + ("report" to info.report)))
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to get diagnostic info: ${e.message}", e)
+            promise.resolve(null)
+        }
+    }
+
+    @ReactMethod
     fun setThirdPartyAnalyticsAnonymousId(anonymousId: String?) {
         Helium.identity.thirdPartyAnalyticsAnonymousId = anonymousId
     }

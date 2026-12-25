@@ -14,6 +14,7 @@ export {
   setCustomUserId,
   clearCustomUserId,
   getCustomUserId,
+  getDiagnosticInfo,
   setThirdPartyAnalyticsAnonymousId,
   hasEntitlementForPaywall,
   hasAnyActiveSubscription,

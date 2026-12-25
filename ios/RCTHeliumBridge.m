@@ -84,6 +84,11 @@ RCT_EXTERN_METHOD(
 )
 
 RCT_EXTERN_METHOD(
+    getDiagnosticInfo:(RCTPromiseResolveBlock)resolve
+    rejecter:(RCTPromiseRejectBlock)reject
+)
+
+RCT_EXTERN_METHOD(
     setThirdPartyAnalyticsAnonymousId:(NSString *)anonymousId
 )
 

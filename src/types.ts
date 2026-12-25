@@ -439,6 +439,16 @@ export interface PaywallInfo {
   shouldShow: boolean;
 }
 
+/**
+ * Snapshot of the identifiers and configuration state Helium support uses to find a user.
+ * Contains account and payment provider identifiers, so only share it in private support channels.
+ */
+export interface HeliumDiagnosticInfo {
+  /** Plain text version of the snapshot, ready to attach to a support request. */
+  report: string;
+  [key: string]: string | null | undefined;
+}
+
 export const HELIUM_CTA_NAMES = {
   SCHEDULE_CALL: 'schedule_call',
   SUBSCRIBE_BUTTON: 'subscribe_button',

@@ -502,6 +502,21 @@ class HeliumBridge: RCTEventEmitter {
     }
 
     @objc
+    public func getDiagnosticInfo(
+        _ resolver: @escaping RCTPromiseResolveBlock,
+        rejecter: @escaping RCTPromiseRejectBlock
+    ) {
+        let info = Helium.shared.getDiagnosticInfo()
+        guard let jsonData = try? JSONEncoder().encode(info),
+              var dictionary = try? JSONSerialization.jsonObject(with: jsonData, options: []) as? [String: Any] else {
+            resolver(nil)
+            return
+        }
+        dictionary["report"] = info.report
+        resolver(dictionary)
+    }
+
+    @objc
     public func setThirdPartyAnalyticsAnonymousId(_ anonymousId: NSString?) {
         Helium.identify.thirdPartyAnalyticsAnonymousId = anonymousId as String?
     }
